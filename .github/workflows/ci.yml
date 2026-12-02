@@ -32,10 +32,48 @@ jobs:
         with:
           persist-credentials: false
 
+      # Pinned releases, checked against their SHA-256 digests. A Homebrew install takes whatever
+      # version the formula holds that day, so a new checker release can fail an unchanged tree.
       - name: Install checkers
         env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-        run: brew install shellcheck actionlint lychee
+          SHELLCHECK_VERSION: 0.11.0
+          ACTIONLINT_VERSION: 1.7.12
+          LYCHEE_VERSION: 0.24.2
+        run: |
+          if [ "$RUNNER_ARCH" = ARM64 ]; then
+            sc_arch=aarch64 sc_sha=56affdd8de5527894dca6dc3d7e0a99a873b0f004d7aabc30ae407d3f48b0a79
+            al_arch=arm64 al_sha=aba9ced2dee8d27fecca3dc7feb1a7f9a52caefa1eb46f3271ea66b6e0e6953f
+            ly_arch=aarch64 ly_sha=c9d3740ea2d891854d37116c9fba840f37b6e7c89d330e7db84ac333631c4977
+          else
+            sc_arch=x86_64 sc_sha=3c89db4edcab7cf1c27bff178882e0f6f27f7afdf54e859fa041fca10febe4c6
+            al_arch=amd64 al_sha=5b44c3bc2255115c9b69e30efc0fecdf498fdb63c5d58e17084fd5f16324c644
+            ly_arch=x86_64 ly_sha=887503a9cff667d322b8d0892b40bf49976eb9507af8483220a3706cdad55978
+          fi
+          fetch() {
+            curl --fail --silent --show-error --location --retry 3 "$1" --output "$2"
+            echo "$3  $2" | shasum -a 256 --check
+          }
+          bin="$RUNNER_TEMP/bin"
+          mkdir -p "$bin"
+
+          fetch "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.darwin.${sc_arch}.tar.xz" \
+            "$RUNNER_TEMP/shellcheck.tar.xz" "$sc_sha"
+          tar -xJf "$RUNNER_TEMP/shellcheck.tar.xz" -C "$RUNNER_TEMP"
+          install "$RUNNER_TEMP/shellcheck-v${SHELLCHECK_VERSION}/shellcheck" "$bin/"
+
+          fetch "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_darwin_${al_arch}.tar.gz" \
+            "$RUNNER_TEMP/actionlint.tar.gz" "$al_sha"
+          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$bin" actionlint
+
+          fetch "https://github.com/lycheeverse/lychee/releases/download/lychee-v${LYCHEE_VERSION}/lychee-${ly_arch}-apple-darwin.tar.gz" \
+            "$RUNNER_TEMP/lychee.tar.gz" "$ly_sha"
+          tar -xzf "$RUNNER_TEMP/lychee.tar.gz" -C "$RUNNER_TEMP"
+          install "$RUNNER_TEMP/lychee-${ly_arch}-apple-darwin/lychee" "$bin/"
+
+          echo "$bin" >> "$GITHUB_PATH"
+          "$bin/shellcheck" --version
+          "$bin/actionlint" -version
+          "$bin/lychee" --version
 
       - name: Run repository tests
         run: ./scripts/test.sh
